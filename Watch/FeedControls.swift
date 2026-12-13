@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// One deliberate crown movement per page, even if watchOS delivers a burst of deltas.
 struct CrownPager {
