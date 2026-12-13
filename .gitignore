@@ -1,0 +1,9 @@
+probe/
+*.token
+*.ipa
+dist/
+*.xcodeproj/
+.DS_Store
+.env
+*.mobileprovision
+*.p12

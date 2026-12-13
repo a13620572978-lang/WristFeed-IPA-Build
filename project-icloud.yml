@@ -1,0 +1,6 @@
+include:
+  - project.yml
+settings:
+  base:
+    CODE_SIGN_ENTITLEMENTS: WristFeed.entitlements
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WF_ICLOUD"

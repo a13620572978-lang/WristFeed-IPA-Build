@@ -1,0 +1,36 @@
+name: Build WristFeed IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wristfeed-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 25
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare Apple SDKs and XcodeGen
+        run: |
+          xcodebuild -version
+          command -v xcodegen || brew install xcodegen
+          xcodegen --version
+      - name: Build paired iPhone and Watch
+        run: bash scripts/build.sh
+      - name: Build with shared iCloud storage
+        run: bash scripts/build.sh --icloud
+      - name: Upload unsigned IPA files
+        if: ${{ !cancelled() && hashFiles('dist/*.ipa') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: WristFeed-unsigned-${{ github.run_number }}
+          path: dist/*.ipa
+          if-no-files-found: error
