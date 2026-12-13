@@ -17,17 +17,14 @@ struct Drawer: View {
     @State private var confirm = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            Button(action: back) {
-                HStack(spacing: 5) {
-                    Image(systemName: panel == .main ? "xmark.circle.fill" : "chevron.left.circle.fill")
-                        .foregroundStyle(mint)
-                    Text(panel.rawValue).font(.system(size: 13, weight: .bold))
-                    Spacer()
-                }.padding(.leading, 14).frame(height: 42).contentShape(Rectangle())
-            }.buttonStyle(.plain)
+        VStack(spacing: 4) {
             ScrollView {
                 VStack(spacing: 6) {
+                    if panel != .main {
+                        Text(panel.rawValue)
+                            .font(.system(size: 15, weight: .bold))
+                            .accessibilityAddTraits(.isHeader)
+                    }
                     switch panel {
                     case .main: actions
                     case .comments:
@@ -38,14 +35,36 @@ struct Drawer: View {
                     case .settings: settings
                     }
                 }
-                .padding(.horizontal, 9).padding(.bottom, 20)
-            }.id(panel)
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .frame(maxWidth: .infinity)
+            }
+            .id(panel)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .clipped()
+            .simultaneousGesture(DragGesture(minimumDistance: 18).onEnded { gesture in
+                if ViewerLayout.shouldReturn(gesture.translation) { back() }
+            })
+
+            // Keep the entire button outside the scroll view and its drag recognizer.
+            Button(action: back) {
+                HStack(spacing: 7) {
+                    Image(systemName: panel == .main ? "play.rectangle.fill" : "chevron.left")
+                    Text(panel == .main ? "返回视频" : "返回菜单")
+                        .lineLimit(1).minimumScaleFactor(0.82)
+                }
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(mint)
+                .frame(maxWidth: .infinity, minHeight: 52)
+                .background(mint.opacity(0.17), in: Capsule())
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 9)
+            .padding(.bottom, 5)
+            .layoutPriority(1)
         }
-        .padding(.top, 7)
-        .simultaneousGesture(DragGesture(minimumDistance: 22).onEnded { gesture in
-            let delta = gesture.translation
-            if delta.width < -32 && -delta.width > abs(delta.height) * 1.3 { back() }
-        })
+        .accessibilityAction(.escape) { back() }
     }
 
     private func back() {
@@ -135,7 +154,7 @@ struct Drawer: View {
             Button("解除配对", role: .destructive) { _ = library.pair(""); code = "" }
                 .disabled(library.syncing)
         }
-        Text("转动表冠换片，反向转动回看。横屏时仍可上下滑动换片，右滑打开菜单。").font(.caption2).foregroundStyle(.secondary)
+        Text("转动表冠换片，反向转动回看。双击画面可铺满屏幕，再双击恢复。菜单内左右横滑可返回。").font(.caption2).foregroundStyle(.secondary)
     }
 
     private func row(_ title: String, _ symbol: String, prominent: Bool = false,

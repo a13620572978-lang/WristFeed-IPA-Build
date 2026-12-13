@@ -39,5 +39,28 @@ struct SnapshotTests {
         precondition(!MediaPolicy.mayWarm(status: 403, range: nil, length: 351))
         precondition(!MediaPolicy.mayWarm(status: 206, range: "bytes 0-1/*", length: 2))
         print("Crown and prefetch policy tests passed")
+
+        let sizes = [CGSize(width: 162, height: 197), CGSize(width: 205, height: 251)]
+        for screen in sizes {
+            for rotated in [false, true] {
+                let canvas = rotated ? CGSize(width: screen.height, height: screen.width) : screen
+                for video in [CGSize(width: 1080, height: 1920), CGSize(width: 1920, height: 1080),
+                              CGSize(width: 720, height: 720), canvas] {
+                    let zoom = ViewerLayout.playerFrame(viewport: screen, video: video, rotated: rotated, fill: true)
+                    precondition(zoom.width >= canvas.width - 0.001 && zoom.height >= canvas.height - 0.001)
+                    precondition(abs(zoom.width - canvas.width) < 0.001 || abs(zoom.height - canvas.height) < 0.001)
+                    precondition(abs(zoom.width / zoom.height - video.width / video.height) < 0.001)
+                    let fit = ViewerLayout.playerFrame(viewport: screen, video: video, rotated: rotated, fill: false)
+                    precondition(fit == canvas)
+                }
+                precondition(ViewerLayout.playerFrame(viewport: screen, video: .zero, rotated: rotated, fill: true) == canvas)
+            }
+        }
+        precondition(ViewerLayout.shouldReturn(CGSize(width: 45, height: -8)))
+        precondition(ViewerLayout.shouldReturn(CGSize(width: -37, height: 5)))
+        precondition(!ViewerLayout.shouldReturn(CGSize(width: 18, height: 1)))
+        precondition(!ViewerLayout.shouldReturn(CGSize(width: -43, height: 82)))
+        precondition(!ViewerLayout.shouldReturn(CGSize(width: 45, height: 40)))
+        print("Video fit, fill and menu gesture tests passed")
     }
 }

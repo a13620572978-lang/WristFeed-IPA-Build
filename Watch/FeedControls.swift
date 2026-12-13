@@ -29,3 +29,22 @@ enum MediaPolicy {
         return size > 0 && size <= warmLimit
     }
 }
+
+enum ViewerLayout {
+    // VideoPlayer fits inside the supplied frame. Enlarge only the dimension that must
+    // overflow the watch. The caller then rotates, centers, and clips that frame.
+    static func playerFrame(viewport: CGSize, video: CGSize, rotated: Bool, fill: Bool) -> CGSize {
+        let canvas = rotated ? CGSize(width: viewport.height, height: viewport.width) : viewport
+        guard fill, canvas.width > 0, canvas.height > 0, video.width > 0, video.height > 0,
+              video.width.isFinite, video.height.isFinite else { return canvas }
+        let scale = max(canvas.width / video.width, canvas.height / video.height)
+        let width = video.width * scale
+        let height = video.height * scale
+        guard width.isFinite, height.isFinite else { return canvas }
+        return CGSize(width: width, height: height)
+    }
+
+    static func shouldReturn(_ drag: CGSize) -> Bool {
+        abs(drag.width) >= 30 && abs(drag.width) > abs(drag.height) * 1.6
+    }
+}

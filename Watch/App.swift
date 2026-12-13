@@ -40,6 +40,7 @@ struct FeedView: View {
     @State private var dial = 0.0
     @State private var pager = CrownPager()
     @State private var menu = false
+    @State private var fillScreen = false
     @State private var offsetY: CGFloat = 0
     @State private var moving = false
     @AppStorage("wf.learned") private var learned = false
@@ -55,6 +56,23 @@ struct FeedView: View {
     }
 
     var body: some View {
+        ZStack {
+            canvas
+                .ignoresSafeArea()
+                .allowsHitTesting(!menu)
+                .accessibilityHidden(menu)
+            if menu {
+                Drawer(feed: feed, library: library, local: $local,
+                       landscape: $landscape, prefetch: $prefetch, close: closeMenu)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(ink.ignoresSafeArea())
+                    .transition(.move(edge: .leading))
+                    .zIndex(3)
+            }
+        }
+    }
+
+    private var canvas: some View {
         GeometryReader { frame in
             let size = frame.size
             ZStack {
@@ -96,10 +114,7 @@ struct FeedView: View {
                 }
                 Rectangle().fill(.clear).contentShape(Rectangle())
                     .gesture(swipe(height: size.height))
-                    .onTapGesture {
-                        if feed.current == nil || !playback.problem.isEmpty { feed.reload() }
-                        else if playback.ready { playback.toggle() }
-                    }
+                    .gesture(videoTaps)
                     .onLongPressGesture(minimumDuration: 0.45) { openMenu() }
                     .allowsHitTesting(!menu)
                     .focusable(canFocus)
@@ -116,20 +131,12 @@ struct FeedView: View {
                     }
                     .accessibilityHidden(menu)
                     .accessibilityLabel("视频，点按暂停或播放，旋转表冠换片")
+                    .accessibilityAction(named: Text(fillScreen ? "显示完整画面" : "铺满屏幕")) { toggleFill() }
                     .accessibilityAction(named: Text("下一条")) { feed.next() }
                     .accessibilityAction(named: Text("上一条")) { feed.previous() }
                     .accessibilityAction(named: Text("打开菜单")) { openMenu() }
-                if menu {
-                    Drawer(feed: feed, library: library, local: $local,
-                           landscape: $landscape, prefetch: $prefetch, close: closeMenu)
-                        .frame(width: size.width, height: size.height)
-                        .background(ink)
-                        .transition(.move(edge: .leading))
-                        .zIndex(3)
-                }
             }.frame(width: size.width, height: size.height).clipped()
         }
-        .ignoresSafeArea()
         .onAppear {
             playback.suspend(scene != .active || menu)
             if feed.current == nil { feed.next() }
@@ -155,14 +162,36 @@ struct FeedView: View {
         .onChange(of: local) { _, _ in feed.revision += 1 }
     }
 
+    private var videoTaps: some Gesture {
+        TapGesture(count: 2).exclusively(before: TapGesture(count: 1))
+            .onEnded { tap in
+                guard !moving, !menu, scene == .active else { return }
+                if feed.current == nil || !playback.problem.isEmpty {
+                    feed.reload()
+                    return
+                }
+                switch tap {
+                case .first: toggleFill()
+                case .second: if playback.ready { playback.toggle() }
+                }
+            }
+    }
+
+    private func toggleFill() {
+        guard feed.current != nil, !menu, !moving else { return }
+        withAnimation(motion) { fillScreen.toggle() }
+        feed.hint(fillScreen ? "铺满屏幕" : "完整画面", duration: 850_000_000)
+    }
+
     // Rotate only the picture. Controls and swipe directions stay aligned to the watch.
-    private func oriented<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+    private func oriented<Content: View>(fill: Bool = false, @ViewBuilder _ content: () -> Content) -> some View {
         let picture = content()
         return GeometryReader { geometry in
             let size = geometry.size
+            let box = ViewerLayout.playerFrame(viewport: size, video: playback.videoSize,
+                                               rotated: landscape, fill: fill)
             picture
-                .frame(width: landscape ? size.height : size.width,
-                       height: landscape ? size.width : size.height)
+                .frame(width: box.width, height: box.height)
                 .rotationEffect(.degrees(landscape ? 90 : 0))
                 .position(x: size.width / 2, y: size.height / 2)
         }.clipped()
@@ -170,7 +199,8 @@ struct FeedView: View {
 
     private func video(_ clip: Clip) -> some View {
         ZStack {
-            oriented { VideoPlayer(player: playback.player).allowsHitTesting(false) }
+            oriented(fill: fillScreen) { VideoPlayer(player: playback.player) }
+                .allowsHitTesting(false)
             if !playback.ready {
                 oriented { Poster(clip: clip) }.overlay(Color.black.opacity(0.42))
                 if playback.problem.isEmpty {
@@ -216,6 +246,8 @@ struct FeedView: View {
                 .padding(.horizontal, 16).padding(.bottom, landscape ? 8 : 14).padding(.top, landscape ? 4 : 18)
                 .background(LinearGradient(colors: [.clear, .black.opacity(0.88)], startPoint: .top, endPoint: .bottom))
             }
+            .opacity(fillScreen && !playback.paused ? 0 : 1)
+            .allowsHitTesting(false)
         }
     }
 

@@ -14,11 +14,11 @@ final class Timeline: ObservableObject {
     private var filling: Task<Void, Error>?
     private var topUp: Task<Void, Never>?
 
-    func hint(_ text: String) {
+    func hint(_ text: String, duration: UInt64 = 2_000_000_000) {
         message?.cancel()
         notice = text
         message = Task {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            try? await Task.sleep(nanoseconds: duration)
             if !Task.isCancelled { notice = "" }
         }
     }

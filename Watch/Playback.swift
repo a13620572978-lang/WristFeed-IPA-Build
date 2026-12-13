@@ -6,6 +6,7 @@ import AVFoundation
 final class Playback: ObservableObject {
     let player = AVPlayer()
     @Published private(set) var ready = false
+    @Published private(set) var videoSize: CGSize = .zero
     @Published private(set) var problem = ""
     @Published private(set) var phase = ""
     @Published private(set) var paused = false
@@ -55,6 +56,7 @@ final class Playback: ObservableObject {
         player.replaceCurrentItem(with: nil)
         ready = false
         progress = 0
+        videoSize = .zero
         if let file { try? FileManager.default.removeItem(at: file) }
         file = nil
     }
@@ -104,7 +106,22 @@ final class Playback: ObservableObject {
 
     // Only the visible card owns a player. A stalled stream gets one file-based retry.
     private func run(_ url: URL, turn: Int) async {
-        let item = AVPlayerItem(url: url)
+        let asset = AVURLAsset(url: url)
+        let item = AVPlayerItem(asset: asset)
+        // Load dimensions on the playback asset without blocking the first frame.
+        let measure = Task { @MainActor in
+            do {
+                guard let track = try await asset.loadTracks(withMediaType: .video).first else { return }
+                let size = try await track.load(.naturalSize)
+                let transform = (try? await track.load(.preferredTransform)) ?? .identity
+                let display = CGRect(origin: .zero, size: size).applying(transform).standardized.size
+                guard !Task.isCancelled, generation == turn, player.currentItem === item else { return }
+                videoSize = display
+            } catch {
+                // Falling back to the player's original aspect fit keeps the clip playable.
+            }
+        }
+        defer { measure.cancel() }
         item.preferredForwardBufferDuration = 1
         item.preferredPeakBitRate = 420_000
         player.automaticallyWaitsToMinimizeStalling = false

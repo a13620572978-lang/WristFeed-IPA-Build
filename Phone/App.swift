@@ -18,7 +18,9 @@ private struct Home: View {
         ("arrow.down", "下滑", "回到上一条"),
         ("arrow.up.arrow.down", "转动表冠", "换片或回看"),
         ("arrow.right", "右滑或长按", "切换横竖屏、评论和收藏"),
-        ("hand.tap", "轻点视频", "暂停或继续播放")
+        ("hand.tap", "轻点视频", "暂停或继续播放"),
+        ("arrow.up.left.and.arrow.down.right", "双击视频", "铺满屏幕或恢复原比例"),
+        ("chevron.left", "返回", "点菜单底部或横滑")
     ]
 
     var body: some View {
@@ -28,7 +30,7 @@ private struct Home: View {
                     Image(systemName: "play.square.stack.fill").foregroundStyle(accent)
                     Text("WristFeed").fontWeight(.heavy)
                     Spacer()
-                    Text("WATCH  /  0.6.1").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("WATCH  /  0.6.2").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     Image(systemName: "applewatch").font(.system(size: 40, weight: .light)).foregroundStyle(accent)

@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    CURRENT_PROJECT_VERSION: 8
-    MARKETING_VERSION: 0.6.1
+    CURRENT_PROJECT_VERSION: 9
+    MARKETING_VERSION: 0.6.2
     GENERATE_INFOPLIST_FILE: YES
     INFOPLIST_FILE: Transport.plist
     INFOPLIST_KEY_NSLocalNetworkUsageDescription: 在家时连接局域网中的 WristFeed 中转以加快视频加载。
