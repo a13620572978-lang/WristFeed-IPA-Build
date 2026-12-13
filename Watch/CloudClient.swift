@@ -71,23 +71,49 @@ extension Relay {
         return try? url("video", [.init(name: "u", value: clip.source)])
     }
 
-    func download(_ clip: Clip) async throws -> URL {
+    func stream(_ clip: Clip) -> URL? {
+        // Older relays do not implement Range, but their signed low URL can redirect to an MP4 CDN.
+        proxy(clip) ?? media(clip.source)
+    }
+
+    private func checkSize(_ request: URLRequest) async throws -> Bool {
+        var probe = request
+        probe.setValue("bytes=0-1", forHTTPHeaderField: "Range")
+        let (bytes, response) = try await URLSession.shared.bytes(for: probe)
+        defer { bytes.task.cancel() }
+        guard let http = response as? HTTPURLResponse else { return false }
+        return MediaPolicy.mayWarm(status: http.statusCode,
+                                   range: http.value(forHTTPHeaderField: "Content-Range"),
+                                   length: response.expectedContentLength)
+    }
+
+    func download(_ clip: Clip, warm: Bool = false) async throws -> URL {
         var options: [URL] = []
         if let proxy = proxy(clip) { options.append(proxy) }
         for address in [clip.source, clip.play] {
             if let target = media(address), !options.contains(target) { options.append(target) }
         }
-        for target in options {
+        for target in options.prefix(warm ? 1 : options.count) {
             try Task.checkCancellation()
             var request = URLRequest(url: target, cachePolicy: .reloadIgnoringLocalCacheData)
-            request.timeoutInterval = 18
+            request.timeoutInterval = warm ? 7 : 15
+            if warm {
+                request.allowsExpensiveNetworkAccess = false
+                request.allowsConstrainedNetworkAccess = false
+                request.networkServiceType = .background
+            }
             request.setValue("https://www.douyin.com/", forHTTPHeaderField: "Referer")
             request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
             do {
+                if warm {
+                    guard try await checkSize(request) else { break }
+                    try Task.checkCancellation()
+                }
                 let (temp, response) = try await URLSession.shared.download(for: request)
                 defer { try? FileManager.default.removeItem(at: temp) }
                 try Task.checkCancellation()
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { continue }
+                if warm && response.expectedContentLength > Int64(MediaPolicy.warmLimit) { break }
                 let file = try FileHandle(forReadingFrom: temp)
                 defer { try? file.close() }
                 let prefix = try file.read(upToCount: 16) ?? Data()

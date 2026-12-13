@@ -23,5 +23,21 @@ struct SnapshotTests {
         let items = plist["videos"] as! [[String: Any]]
         precondition(Set(items[0].keys) == Set(["id", "title", "author", "liked", "favorite"]))
         print("Snapshot tests passed")
+        var pager = CrownPager()
+        precondition(pager.step(delta: 0.4, at: 0) == nil)
+        precondition(pager.step(delta: 0.6, at: 0.1) == true)
+        precondition(pager.step(delta: 3, at: 0.25) == nil)
+        precondition(pager.step(delta: -1, at: 0.9) == false)
+        precondition(pager.step(delta: 0.6, at: 1.6) == nil)
+        precondition(pager.step(delta: 0.5, at: 2.4) == nil)
+        precondition(pager.step(delta: -0.6, at: 2.5) == nil)
+        precondition(pager.step(delta: -0.5, at: 2.6) == false)
+        precondition(MediaPolicy.mayWarm(status: 206, range: "bytes 0-1/757507", length: 2))
+        precondition(MediaPolicy.mayWarm(status: 200, range: nil, length: 512000))
+        precondition(!MediaPolicy.mayWarm(status: 206, range: "bytes 0-1/15900000", length: 2))
+        precondition(!MediaPolicy.mayWarm(status: 200, range: nil, length: -1))
+        precondition(!MediaPolicy.mayWarm(status: 403, range: nil, length: 351))
+        precondition(!MediaPolicy.mayWarm(status: 206, range: "bytes 0-1/*", length: 2))
+        print("Crown and prefetch policy tests passed")
     }
 }

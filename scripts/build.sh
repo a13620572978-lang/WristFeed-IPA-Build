@@ -17,7 +17,7 @@ for tool in xcodegen xcodebuild xcrun ditto plutil; do
 done
 xcrun --sdk iphoneos --show-sdk-version
 xcrun --sdk watchos --show-sdk-version
-xcrun --sdk macosx swiftc Shared/Snapshot.swift tests/SnapshotTests.swift -o "$work/test-snapshot"
+xcrun --sdk macosx swiftc Shared/Snapshot.swift Watch/FeedControls.swift tests/SnapshotTests.swift -o "$work/test-snapshot"
 "$work/test-snapshot"
 xcodegen generate --spec "$spec"
 xcodebuild -scheme WristFeed -project WristFeed.xcodeproj \

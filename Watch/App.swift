@@ -34,12 +34,25 @@ struct FeedView: View {
     @StateObject private var playback = Playback()
     @StateObject private var library = Library()
     @AppStorage("wf.localOnly") private var local = false
+    @AppStorage("wf.landscape") private var landscape = false
+    @AppStorage("wf.prefetch") private var prefetch = true
+    @FocusState private var crownFocused: Bool
+    @State private var dial = 0.0
+    @State private var pager = CrownPager()
     @State private var menu = false
     @State private var offsetY: CGFloat = 0
     @State private var moving = false
     @AppStorage("wf.learned") private var learned = false
 
     private var motion: Animation? { reduceMotion ? nil : .easeOut(duration: 0.19) }
+
+    private var canFocus: Bool { scene == .active && !menu }
+
+    private var warmKey: String? {
+        guard prefetch, canFocus, playback.ready, !playback.paused,
+              let clip = feed.queue.first, let relay = feed.relay else { return nil }
+        return relay.base.absoluteString + "|" + clip.source
+    }
 
     var body: some View {
         GeometryReader { frame in
@@ -51,7 +64,7 @@ struct FeedView: View {
                         let ahead = offsetY < 0
                         let neighbor = ahead ? feed.queue.first : feed.history.last
                         Group {
-                            if let neighbor { Poster(clip: neighbor) }
+                            if let neighbor { oriented { Poster(clip: neighbor) } }
                             else { ProgressView().tint(mint) }
                         }
                         .frame(width: size.width, height: size.height)
@@ -88,12 +101,27 @@ struct FeedView: View {
                         else if playback.ready { playback.toggle() }
                     }
                     .onLongPressGesture(minimumDuration: 0.45) { openMenu() }
-                    .accessibilityLabel("视频，点按暂停或播放")
+                    .allowsHitTesting(!menu)
+                    .focusable(canFocus)
+                    .focused($crownFocused)
+                    .digitalCrownRotation($dial, from: -10000.0, through: 10000.0, by: 1.0,
+                                          sensitivity: .medium, isContinuous: false,
+                                          isHapticFeedbackEnabled: false)
+                    .onChange(of: dial) { old, value in
+                        guard canFocus, crownFocused, !moving, !feed.busy, offsetY == 0,
+                              feed.current != nil else { return }
+                        if let forward = pager.step(delta: value - old, at: ProcessInfo.processInfo.systemUptime) {
+                            turn(forward, height: size.height)
+                        }
+                    }
+                    .accessibilityHidden(menu)
+                    .accessibilityLabel("视频，点按暂停或播放，旋转表冠换片")
                     .accessibilityAction(named: Text("下一条")) { feed.next() }
                     .accessibilityAction(named: Text("上一条")) { feed.previous() }
                     .accessibilityAction(named: Text("打开菜单")) { openMenu() }
                 if menu {
-                    Drawer(feed: feed, library: library, local: $local, close: closeMenu)
+                    Drawer(feed: feed, library: library, local: $local,
+                           landscape: $landscape, prefetch: $prefetch, close: closeMenu)
                         .frame(width: size.width, height: size.height)
                         .background(ink)
                         .transition(.move(edge: .leading))
@@ -106,17 +134,44 @@ struct FeedView: View {
             playback.suspend(scene != .active || menu)
             if feed.current == nil { feed.next() }
         }
-        .onDisappear { playback.reset() }
+        .task(id: canFocus) {
+            pager = CrownPager()
+            if canFocus {
+                // Wait for the drawer's scroll view to relinquish crown focus.
+                try? await Task.sleep(nanoseconds: 220_000_000)
+                if !Task.isCancelled { crownFocused = true }
+            } else { crownFocused = false }
+        }
+        .task(id: warmKey) {
+            guard warmKey != nil, let clip = feed.queue.first, let relay = feed.relay else { return }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            await playback.prepare(clip, via: relay)
+        }
+        .onChange(of: prefetch) { _, enabled in if !enabled { playback.discardPrepared() } }
+        .onDisappear { playback.reset(); playback.discardPrepared() }
         .onChange(of: scene) { _, phase in playback.suspend(phase != .active || menu) }
         .onChange(of: menu) { _, open in playback.suspend(open || scene != .active) }
         .onChange(of: local) { _, _ in feed.revision += 1 }
     }
 
+    // Rotate only the picture. Controls and swipe directions stay aligned to the watch.
+    private func oriented<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        GeometryReader { geometry in
+            let size = geometry.size
+            content()
+                .frame(width: landscape ? size.height : size.width,
+                       height: landscape ? size.width : size.height)
+                .rotationEffect(.degrees(landscape ? 90 : 0))
+                .position(x: size.width / 2, y: size.height / 2)
+        }.clipped()
+    }
+
     private func video(_ clip: Clip) -> some View {
         ZStack {
-            VideoPlayer(player: playback.player).allowsHitTesting(false)
+            oriented { VideoPlayer(player: playback.player).allowsHitTesting(false) }
             if !playback.ready {
-                Poster(clip: clip).overlay(Color.black.opacity(0.42))
+                oriented { Poster(clip: clip) }.overlay(Color.black.opacity(0.42))
                 if playback.problem.isEmpty {
                     VStack(spacing: 4) {
                         ProgressView().tint(mint)
@@ -137,24 +192,27 @@ struct FeedView: View {
                     Spacer()
                 }.font(.system(size: 11)).padding(.top, 14).padding(.leading, 19)
                     .shadow(radius: 3)
+                    .opacity(landscape && !playback.paused ? 0 : 1)
                 Spacer()
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 4) {
-                        Text(clip.name).font(.system(size: 12, weight: .bold)).lineLimit(1)
-                        Spacer(minLength: 0)
-                        if library.contains(clip, .like) { Image(systemName: "heart.fill").foregroundStyle(.pink) }
-                        if library.contains(clip, .favorite) { Image(systemName: "bookmark.fill").foregroundStyle(mint) }
-                    }.font(.system(size: 11))
-                    if !clip.desc.isEmpty {
-                        Text(clip.desc).font(.system(size: 11)).lineLimit(2)
-                            .foregroundStyle(.white.opacity(0.9))
+                    if !landscape || playback.paused {
+                        HStack(spacing: 4) {
+                            Text(clip.name).font(.system(size: 12, weight: .bold)).lineLimit(1)
+                            Spacer(minLength: 0)
+                            if library.contains(clip, .like) { Image(systemName: "heart.fill").foregroundStyle(.pink) }
+                            if library.contains(clip, .favorite) { Image(systemName: "bookmark.fill").foregroundStyle(mint) }
+                        }.font(.system(size: 11))
+                        if !clip.desc.isEmpty {
+                            Text(clip.desc).font(.system(size: 11)).lineLimit(2)
+                                .foregroundStyle(.white.opacity(0.9))
+                        }
                     }
                     GeometryReader { bar in
                         Capsule().fill(.white.opacity(0.24))
                         Capsule().fill(mint).frame(width: bar.size.width * CGFloat(playback.progress))
                     }.frame(height: 2).padding(.top, 4)
                 }
-                .padding(.horizontal, 16).padding(.bottom, 14).padding(.top, 18)
+                .padding(.horizontal, 16).padding(.bottom, landscape ? 8 : 14).padding(.top, landscape ? 4 : 18)
                 .background(LinearGradient(colors: [.clear, .black.opacity(0.88)], startPoint: .top, endPoint: .bottom))
             }
         }
@@ -177,25 +235,30 @@ struct FeedView: View {
                     withAnimation(motion) { offsetY = 0 }
                     return
                 }
-                let forward = y < 0
-                if (forward && feed.queue.isEmpty) || (!forward && feed.history.isEmpty) {
-                    withAnimation(motion) { offsetY = 0 }
-                    if forward { feed.next() } else { feed.previous() }
-                    return
-                }
-                moving = true
-                withAnimation(motion, completionCriteria: .logicallyComplete) {
-                    offsetY = forward ? -height : height
-                } completion: {
-                    playback.reset()
-                    offsetY = 0
-                    if forward { feed.next() } else { feed.previous() }
-                    moving = false
-                }
+                turn(y < 0, height: height)
             }
     }
 
+    private func turn(_ forward: Bool, height: CGFloat) {
+        if (forward && feed.queue.isEmpty) || (!forward && feed.history.isEmpty) {
+            withAnimation(motion) { offsetY = 0 }
+            if forward { feed.next() } else { feed.previous() }
+            return
+        }
+        moving = true
+        withAnimation(motion, completionCriteria: .logicallyComplete) {
+            offsetY = forward ? -height : height
+        } completion: {
+            playback.reset()
+            offsetY = 0
+            if forward { feed.next() } else { feed.previous() }
+            moving = false
+        }
+    }
+
     private func openMenu() {
+        guard !moving else { return }
+        crownFocused = false
         offsetY = 0
         learned = true
         withAnimation(motion) { menu = true }

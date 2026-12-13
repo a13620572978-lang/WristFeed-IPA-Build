@@ -16,7 +16,8 @@ private struct Home: View {
     private let tips = [
         ("arrow.up", "上滑", "看下一条"),
         ("arrow.down", "下滑", "回到上一条"),
-        ("arrow.right", "右滑或长按", "打开评论、喜欢和收藏"),
+        ("arrow.up.arrow.down", "转动表冠", "换片或回看"),
+        ("arrow.right", "右滑或长按", "切换横竖屏、评论和收藏"),
         ("hand.tap", "轻点视频", "暂停或继续播放")
     ]
 
@@ -27,7 +28,7 @@ private struct Home: View {
                     Image(systemName: "play.square.stack.fill").foregroundStyle(accent)
                     Text("WristFeed").fontWeight(.heavy)
                     Spacer()
-                    Text("WATCH  /  0.6").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("WATCH  /  0.6.1").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     Image(systemName: "applewatch").font(.system(size: 40, weight: .light)).foregroundStyle(accent)

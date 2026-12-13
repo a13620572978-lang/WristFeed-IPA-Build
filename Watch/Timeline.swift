@@ -12,6 +12,7 @@ final class Timeline: ObservableObject {
     @Published private(set) var error = ""
     private var message: Task<Void, Never>?
     private var filling: Task<Void, Error>?
+    private var topUp: Task<Void, Never>?
 
     func hint(_ text: String) {
         message?.cancel()
@@ -91,10 +92,17 @@ final class Timeline: ObservableObject {
         notice = ""
         error = ""
         revision += 1
-        if queue.count < 3, filling == nil {
-            Task {
-                try? await Task.sleep(nanoseconds: 450_000_000)
-                if queue.count < 3 && filling == nil { try? await fill() }
+        topUp?.cancel()
+        if queue.count < 3 {
+            topUp = Task {
+                // Some legacy feeds repeat the same two clips for five seconds.
+                for delay: UInt64 in [450_000_000, 4_850_000_000] {
+                    try? await Task.sleep(nanoseconds: delay)
+                    guard !Task.isCancelled, queue.count < 3 else { return }
+                    let before = queue.count
+                    try? await fill()
+                    if queue.count > before { return }
+                }
             }
         }
     }

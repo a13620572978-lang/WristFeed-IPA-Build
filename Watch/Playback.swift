@@ -13,6 +13,26 @@ final class Playback: ObservableObject {
     private var blocked = false
     private var file: URL?
     private var generation = 0
+    private var prepared: (id: String, source: String, file: URL)?
+
+    func discardPrepared() {
+        if let prepared { try? FileManager.default.removeItem(at: prepared.file) }
+        prepared = nil
+    }
+
+    func prepare(_ clip: Clip, via relay: Relay) async {
+        guard ready, !blocked, !paused, !Task.isCancelled else { return }
+        if prepared?.id == clip.id && prepared?.source == clip.source { return }
+        discardPrepared()
+        let turn = generation
+        guard let downloaded = try? await relay.download(clip, warm: true) else { return }
+        guard generation == turn, !Task.isCancelled, !blocked, !paused else {
+            try? FileManager.default.removeItem(at: downloaded)
+            return
+        }
+        discardPrepared()
+        prepared = (clip.id, clip.source, downloaded)
+    }
 
     func toggle() {
         paused.toggle()
@@ -45,7 +65,19 @@ final class Playback: ObservableObject {
         paused = false
         problem = ""
         phase = "正在缓冲"
-        if !local, let url = relay.proxy(clip) {
+        if let cached = prepared, cached.id == clip.id, cached.source == clip.source,
+           FileManager.default.fileExists(atPath: cached.file.path) {
+            prepared = nil
+            file = cached.file
+            await run(cached.file, turn: turn)
+            guard generation == turn, !Task.isCancelled else { return }
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            try? FileManager.default.removeItem(at: cached.file)
+            file = nil
+            ready = false
+        }
+        if !local, let url = relay.stream(clip) {
             await run(url, turn: turn)
             guard generation == turn, !Task.isCancelled else { return }
             player.pause()
@@ -73,7 +105,9 @@ final class Playback: ObservableObject {
     // Only the visible card owns a player. A stalled stream gets one file-based retry.
     private func run(_ url: URL, turn: Int) async {
         let item = AVPlayerItem(url: url)
-        item.preferredForwardBufferDuration = 2
+        item.preferredForwardBufferDuration = 1
+        item.preferredPeakBitRate = 420_000
+        player.automaticallyWaitsToMinimizeStalling = false
         player.replaceCurrentItem(with: item)
         update()
         var stalled = 0
@@ -84,7 +118,7 @@ final class Playback: ObservableObject {
                 let now = player.currentTime().seconds
                 let total = item.duration.seconds
                 if now.isFinite, now > 0, now != last {
-                    ready = true
+                    if !ready { ready = true }
                     stalled = 0
                     if total.isFinite && total > 0 {
                         progress = min(1, now / total)
@@ -101,10 +135,14 @@ final class Playback: ObservableObject {
                         player.play()
                         last = -1
                     }
-                    if stalled >= (url.isFileURL ? 60 : 32) { return }
+                    if stalled % 4 == 0 && player.timeControlStatus == .paused && item.status == .readyToPlay {
+                        player.play()
+                    }
+                    let limit = ready ? 24 : (url.isFileURL ? 40 : 35)
+                    if stalled >= limit { return }
                 }
             }
-            try? await Task.sleep(nanoseconds: 250_000_000)
+            try? await Task.sleep(nanoseconds: ready ? 250_000_000 : 100_000_000)
         }
     }
 }

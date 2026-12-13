@@ -8,6 +8,8 @@ struct Drawer: View {
     @ObservedObject var feed: Timeline
     @ObservedObject var library: Library
     @Binding var local: Bool
+    @Binding var landscape: Bool
+    @Binding var prefetch: Bool
     let close: () -> Void
     @State private var panel = Panel.main
     @ObservedObject var list = ReadingList.shared
@@ -22,7 +24,7 @@ struct Drawer: View {
                         .foregroundStyle(mint)
                     Text(panel.rawValue).font(.system(size: 13, weight: .bold))
                     Spacer()
-                }.padding(.leading, 14).frame(height: 36).contentShape(Rectangle())
+                }.padding(.leading, 14).frame(height: 42).contentShape(Rectangle())
             }.buttonStyle(.plain)
             ScrollView {
                 VStack(spacing: 6) {
@@ -51,6 +53,12 @@ struct Drawer: View {
     }
 
     @ViewBuilder private var actions: some View {
+        row("播放与同步", "slider.horizontal.3", prominent: true) { panel = .settings }
+        row(landscape ? "切回竖屏" : "切换横屏",
+            landscape ? "rectangle.portrait" : "rectangle", toggle: true) {
+            landscape.toggle()
+            close()
+        }
         if let clip = feed.current {
             HStack(spacing: 6) {
                 ForEach(Mark.allCases, id: \.self) { mark in
@@ -71,7 +79,6 @@ struct Drawer: View {
             row("评论", "text.bubble.fill") { panel = .comments }
         }
         row("我的片单", "rectangle.stack.fill") { panel = .saved }
-        row("播放与同步", "slider.horizontal.3") { panel = .settings }
         row("刷新地址", "arrow.clockwise") { feed.reload(); close() }.disabled(feed.busy)
         if let clip = feed.current {
             Text(clip.desc).font(.caption2).foregroundStyle(.secondary)
@@ -104,7 +111,9 @@ struct Drawer: View {
         if let relay = feed.relay {
             Text(relay.network + " · " + relay.summary).font(.caption2).foregroundStyle(mint)
         }
-        Toggle("先下载再播", isOn: $local).font(.caption2)
+        Toggle("预载下一条", isOn: $prefetch).font(.system(size: 14)).frame(minHeight: 48)
+        Text("低数据模式和按流量计费的网络会跳过预载").font(.caption2).foregroundStyle(.secondary)
+        Toggle("先下载再播", isOn: $local).font(.system(size: 14)).frame(minHeight: 48)
         Text("播放黑屏时可开启").font(.caption2).foregroundStyle(.secondary)
         Divider()
         Text(list.cloud + " · " + list.source).font(.caption2)
@@ -126,19 +135,24 @@ struct Drawer: View {
             Button("解除配对", role: .destructive) { _ = library.pair(""); code = "" }
                 .disabled(library.syncing)
         }
-        Text("上滑下一条，下滑上一条。点按暂停，左滑关闭菜单。").font(.caption2).foregroundStyle(.secondary)
+        Text("转动表冠换片，反向转动回看。横屏时仍可上下滑动换片，右滑打开菜单。").font(.caption2).foregroundStyle(.secondary)
     }
 
-    private func row(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+    private func row(_ title: String, _ symbol: String, prominent: Bool = false,
+                     toggle: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 7) {
                 Image(systemName: symbol).foregroundStyle(mint).frame(width: 18)
-                Text(title)
-                Spacer()
-                Image(systemName: "chevron.right").foregroundStyle(.secondary)
-            }.font(.system(size: 13, weight: .medium))
-                .padding(.horizontal, 11).frame(minHeight: 36)
-                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 13))
+                Text(title).lineLimit(1).minimumScaleFactor(0.85)
+                Spacer(minLength: 0)
+                if !toggle { Image(systemName: "chevron.right").foregroundStyle(.secondary) }
+            }
+            .font(.system(size: prominent ? 16 : 15, weight: .semibold))
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: prominent ? 54 : 48)
+            .background(prominent ? mint.opacity(0.18) : Color.white.opacity(0.09),
+                        in: RoundedRectangle(cornerRadius: 15))
+            .contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
 }
