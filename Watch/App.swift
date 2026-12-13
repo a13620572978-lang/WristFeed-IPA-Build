@@ -157,9 +157,10 @@ struct FeedView: View {
 
     // Rotate only the picture. Controls and swipe directions stay aligned to the watch.
     private func oriented<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        GeometryReader { geometry in
+        let picture = content()
+        return GeometryReader { geometry in
             let size = geometry.size
-            content()
+            picture
                 .frame(width: landscape ? size.height : size.width,
                        height: landscape ? size.width : size.height)
                 .rotationEffect(.degrees(landscape ? 90 : 0))
