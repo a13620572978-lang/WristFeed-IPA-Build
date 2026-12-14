@@ -49,3 +49,11 @@ enum ViewerLayout {
         abs(drag.width) >= 30 && abs(drag.width) > abs(drag.height) * 1.6
     }
 }
+
+enum FeedPacing {
+    static func nextRequest(started: Double, finished: Double, legacy: Bool, added: Int) -> Double {
+        // The legacy relay timestamps its five-second cache before the upstream request.
+        if legacy { return max(started + 5.15, finished + (added == 0 ? 1.5 : 0.4)) }
+        return finished + (added == 0 ? 2.0 : 0.7)
+    }
+}

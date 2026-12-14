@@ -30,7 +30,7 @@ private struct Home: View {
                     Image(systemName: "play.square.stack.fill").foregroundStyle(accent)
                     Text("WristFeed").fontWeight(.heavy)
                     Spacer()
-                    Text("WATCH  /  0.6.2").font(.caption.monospaced()).foregroundStyle(.secondary)
+                    Text("WATCH  /  0.6.3").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     Image(systemName: "applewatch").font(.system(size: 40, weight: .light)).foregroundStyle(accent)

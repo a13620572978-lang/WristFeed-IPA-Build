@@ -4,7 +4,7 @@ import AVFoundation
 
 @MainActor
 final class Playback: ObservableObject {
-    let player = AVPlayer()
+    @Published private(set) var player = AVPlayer()
     @Published private(set) var ready = false
     @Published private(set) var videoSize: CGSize = .zero
     @Published private(set) var problem = ""
@@ -14,25 +14,34 @@ final class Playback: ObservableObject {
     private var blocked = false
     private var file: URL?
     private var generation = 0
-    private var prepared: (id: String, source: String, file: URL)?
+    private var prepared: [String: (source: String, file: URL)] = [:]
 
-    func discardPrepared() {
-        if let prepared { try? FileManager.default.removeItem(at: prepared.file) }
-        prepared = nil
+    func discardPrepared(except keep: Set<String> = []) {
+        for key in Array(prepared.keys) where !keep.contains(key) {
+            if let old = prepared.removeValue(forKey: key) {
+                try? FileManager.default.removeItem(at: old.file)
+            }
+        }
     }
 
-    func prepare(_ clip: Clip, via relay: Relay) async {
+    func prepare(_ clips: [Clip], via relay: Relay) async {
         guard ready, !blocked, !paused, !Task.isCancelled else { return }
-        if prepared?.id == clip.id && prepared?.source == clip.source { return }
-        discardPrepared()
         let turn = generation
-        guard let downloaded = try? await relay.download(clip, warm: true) else { return }
-        guard generation == turn, !Task.isCancelled, !blocked, !paused else {
-            try? FileManager.default.removeItem(at: downloaded)
-            return
+        let next = clips.prefix(2)
+        discardPrepared(except: Set(next.map(\.id)))
+        for clip in next {
+            guard generation == turn, !Task.isCancelled, !blocked, !paused else { return }
+            if prepared[clip.id]?.source == clip.source { continue }
+            guard player.timeControlStatus == .playing else { return }
+            guard let downloaded = try? await relay.download(clip, warm: true) else { continue }
+            guard generation == turn, !Task.isCancelled, !blocked, !paused else {
+                try? FileManager.default.removeItem(at: downloaded)
+                return
+            }
+            if let old = prepared.updateValue((clip.source, downloaded), forKey: clip.id) {
+                try? FileManager.default.removeItem(at: old.file)
+            }
         }
-        discardPrepared()
-        prepared = (clip.id, clip.source, downloaded)
     }
 
     func toggle() {
@@ -67,9 +76,9 @@ final class Playback: ObservableObject {
         paused = false
         problem = ""
         phase = "正在缓冲"
-        if let cached = prepared, cached.id == clip.id, cached.source == clip.source,
+        if let cached = prepared[clip.id], cached.source == clip.source,
            FileManager.default.fileExists(atPath: cached.file.path) {
-            prepared = nil
+            prepared.removeValue(forKey: clip.id)
             file = cached.file
             await run(cached.file, turn: turn)
             guard generation == turn, !Task.isCancelled else { return }
@@ -106,6 +115,7 @@ final class Playback: ObservableObject {
 
     // Only the visible card owns a player. A stalled stream gets one file-based retry.
     private func run(_ url: URL, turn: Int) async {
+        if player.status == .failed { player = AVPlayer() }
         let asset = AVURLAsset(url: url)
         let item = AVPlayerItem(asset: asset)
         // Load dimensions on the playback asset without blocking the first frame.
@@ -122,7 +132,7 @@ final class Playback: ObservableObject {
             }
         }
         defer { measure.cancel() }
-        item.preferredForwardBufferDuration = 1
+        item.preferredForwardBufferDuration = 2
         item.preferredPeakBitRate = 420_000
         player.automaticallyWaitsToMinimizeStalling = false
         player.replaceCurrentItem(with: item)
@@ -155,7 +165,7 @@ final class Playback: ObservableObject {
                     if stalled % 4 == 0 && player.timeControlStatus == .paused && item.status == .readyToPlay {
                         player.play()
                     }
-                    let limit = ready ? 24 : (url.isFileURL ? 40 : 35)
+                    let limit = ready ? 18 : (url.isFileURL ? 30 : 28)
                     if stalled >= limit { return }
                 }
             }

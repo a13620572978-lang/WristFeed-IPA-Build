@@ -24,6 +24,11 @@ struct SnapshotTests {
         let items = plist["videos"] as! [[String: Any]]
         precondition(Set(items[0].keys) == Set(["id", "title", "author", "liked", "favorite"]))
         print("Snapshot tests passed")
+        precondition(FeedPacing.nextRequest(started: 0, finished: 2, legacy: true, added: 2) == 5.15)
+        precondition(FeedPacing.nextRequest(started: 0, finished: 7, legacy: true, added: 0) == 8.5)
+        precondition(FeedPacing.nextRequest(started: 0, finished: 2, legacy: false, added: 2) == 2.7)
+        precondition(FeedPacing.nextRequest(started: 0, finished: 2, legacy: false, added: 0) == 4)
+        print("Feed pacing tests passed")
         var pager = CrownPager()
         precondition(pager.step(delta: 0.4, at: 0) == nil)
         precondition(pager.step(delta: 0.6, at: 0.1) == true)

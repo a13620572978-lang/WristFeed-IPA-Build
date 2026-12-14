@@ -65,6 +65,7 @@ struct FeedView: View {
                 Drawer(feed: feed, library: library, local: $local,
                        landscape: $landscape, prefetch: $prefetch, close: closeMenu)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(.container, edges: .bottom)
                     .background(ink.ignoresSafeArea())
                     .transition(.move(edge: .leading))
                     .zIndex(3)
@@ -106,7 +107,13 @@ struct FeedView: View {
                         }
                     }.padding(.horizontal, 12)
                 }
-                if feed.busy && feed.current != nil { ProgressView().tint(mint) }
+                if feed.busy && feed.current != nil {
+                    VStack {
+                        Text("正在取推荐…").font(.caption2).padding(5)
+                            .background(.black.opacity(0.65), in: Capsule())
+                        Spacer()
+                    }.padding(.top, 30)
+                }
                 if !feed.notice.isEmpty {
                     Text(feed.notice).font(.caption2).lineLimit(3).padding(7)
                         .background(.black.opacity(0.84), in: RoundedRectangle(cornerRadius: 12))
@@ -123,7 +130,7 @@ struct FeedView: View {
                                           sensitivity: .medium, isContinuous: false,
                                           isHapticFeedbackEnabled: false)
                     .onChange(of: dial) { old, value in
-                        guard canFocus, crownFocused, !moving, !feed.busy, offsetY == 0,
+                        guard canFocus, crownFocused, !moving, feed.canNavigate, offsetY == 0,
                               feed.current != nil else { return }
                         if let forward = pager.step(delta: value - old, at: ProcessInfo.processInfo.systemUptime) {
                             turn(forward, height: size.height)
@@ -149,11 +156,24 @@ struct FeedView: View {
                 if !Task.isCancelled { crownFocused = true }
             } else { crownFocused = false }
         }
+        .task(id: canFocus) {
+            if canFocus { await feed.maintainBuffer() }
+        }
         .task(id: warmKey) {
-            guard warmKey != nil, let clip = feed.queue.first, let relay = feed.relay else { return }
+            guard warmKey != nil, let relay = feed.relay else { return }
             try? await Task.sleep(nanoseconds: 400_000_000)
             guard !Task.isCancelled else { return }
-            await playback.prepare(clip, via: relay)
+            let first = feed.queue.first?.id
+            let needsSecond = feed.queue.count == 1
+            await playback.prepare(Array(feed.queue.prefix(2)), via: relay)
+            guard needsSecond else { return }
+            // The second recommendation may arrive later than the first download.
+            while !Task.isCancelled && feed.queue.count == 1 && feed.queue.first?.id == first {
+                try? await Task.sleep(nanoseconds: 750_000_000)
+            }
+            if !Task.isCancelled && feed.queue.first?.id == first && feed.queue.count >= 2 {
+                await playback.prepare(Array(feed.queue.prefix(2)), via: relay)
+            }
         }
         .onChange(of: prefetch) { _, enabled in if !enabled { playback.discardPrepared() } }
         .onDisappear { playback.reset(); playback.discardPrepared() }
@@ -255,7 +275,7 @@ struct FeedView: View {
         DragGesture(minimumDistance: 10)
             .onChanged { value in
                 let x = value.translation.width, y = value.translation.height
-                guard !moving, !menu, !feed.busy, feed.current != nil, !reduceMotion else { return }
+                guard !moving, !menu, feed.canNavigate, feed.current != nil, !reduceMotion else { return }
                 offsetY = abs(y) > abs(x) ? max(-height, min(height, y)) : 0
             }
             .onEnded { value in
@@ -263,7 +283,7 @@ struct FeedView: View {
                 let x = value.translation.width, y = value.translation.height
                 if x > 30 && x > abs(y) * 1.2 { offsetY = 0; openMenu(); return }
                 let distance = max(abs(y), abs(value.predictedEndTranslation.height) * 0.5)
-                guard !menu, !feed.busy, feed.current != nil, abs(y) > abs(x) * 1.2,
+                guard !menu, feed.canNavigate, feed.current != nil, abs(y) > abs(x) * 1.2,
                       abs(y) > 14, distance > height * 0.17 else {
                     withAnimation(motion) { offsetY = 0 }
                     return
@@ -273,6 +293,7 @@ struct FeedView: View {
     }
 
     private func turn(_ forward: Bool, height: CGFloat) {
+        if forward && feed.busy { withAnimation(motion) { offsetY = 0 }; return }
         if (forward && feed.queue.isEmpty) || (!forward && feed.history.isEmpty) {
             withAnimation(motion) { offsetY = 0 }
             if forward { feed.next() } else { feed.previous() }

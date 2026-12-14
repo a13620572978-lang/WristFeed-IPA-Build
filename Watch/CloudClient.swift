@@ -29,6 +29,16 @@ struct CommentPage: Decodable {
 private struct Feed: Decodable { let items: [Clip] }
 private struct Detail: Decodable { let item: Clip }
 
+private enum MediaNetwork {
+    static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForResource = 12
+        config.timeoutIntervalForRequest = 7
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }()
+}
+
 extension Relay {
     private func read<T: Decodable>(_ path: String, _ query: [URLQueryItem] = []) async throws -> T {
         var request = URLRequest(url: try url(path, query), cachePolicy: .reloadIgnoringLocalCacheData)
@@ -79,7 +89,7 @@ extension Relay {
     private func checkSize(_ request: URLRequest) async throws -> Bool {
         var probe = request
         probe.setValue("bytes=0-1", forHTTPHeaderField: "Range")
-        let (bytes, response) = try await URLSession.shared.bytes(for: probe)
+        let (bytes, response) = try await MediaNetwork.session.bytes(for: probe)
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse else { return false }
         return MediaPolicy.mayWarm(status: http.statusCode,
@@ -96,7 +106,7 @@ extension Relay {
         for target in options.prefix(warm ? 1 : options.count) {
             try Task.checkCancellation()
             var request = URLRequest(url: target, cachePolicy: .reloadIgnoringLocalCacheData)
-            request.timeoutInterval = warm ? 7 : 15
+            request.timeoutInterval = warm ? 5 : 7
             if warm {
                 request.allowsExpensiveNetworkAccess = false
                 request.allowsConstrainedNetworkAccess = false
@@ -109,7 +119,7 @@ extension Relay {
                     guard try await checkSize(request) else { break }
                     try Task.checkCancellation()
                 }
-                let (temp, response) = try await URLSession.shared.download(for: request)
+                let (temp, response) = try await MediaNetwork.session.download(for: request)
                 defer { try? FileManager.default.removeItem(at: temp) }
                 try Task.checkCancellation()
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { continue }

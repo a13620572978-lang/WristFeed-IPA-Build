@@ -12,7 +12,20 @@ final class Timeline: ObservableObject {
     @Published private(set) var error = ""
     private var message: Task<Void, Never>?
     private var filling: Task<Void, Error>?
-    private var topUp: Task<Void, Never>?
+    private var nextFetch = 0.0
+    private var waitingForNext = false
+    private var requestID = 0
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    // A single foreground worker survives page changes. Never queue overlapping requests.
+    func maintainBuffer() async {
+        while !Task.isCancelled {
+            if current != nil, !busy, filling == nil, queue.count < 6, now >= nextFetch {
+                try? await fill()
+            }
+            try? await Task.sleep(nanoseconds: 750_000_000)
+        }
+    }
 
     func hint(_ text: String, duration: UInt64 = 2_000_000_000) {
         message?.cancel()
@@ -32,6 +45,8 @@ final class Timeline: ObservableObject {
         let task = Task<Void, Error> {
             if relay == nil { relay = await Endpoint.discover() }
             guard let connection = relay else { throw RemoteFailure("中转未连接") }
+            let started = now
+            nextFetch = started + 6
             let batch: [Clip]
             do {
                 batch = try await connection.feed(after: after)
@@ -43,7 +58,10 @@ final class Timeline: ObservableObject {
             var seen = Set(history.suffix(10).map(\.id) + queue.map(\.id))
             if let current { seen.insert(current.id) }
             let newItems = batch.filter { seen.insert($0.id).inserted }
-            queue.append(contentsOf: newItems)
+            nextFetch = FeedPacing.nextRequest(started: started, finished: now,
+                                               legacy: connection.health.rangeProxy != true,
+                                               added: newItems.count)
+            if !newItems.isEmpty { queue.append(contentsOf: newItems) }
         }
         filling = task
         defer { filling = nil }
@@ -54,26 +72,43 @@ final class Timeline: ObservableObject {
         guard !busy else { return }
         if !queue.isEmpty { show(queue.removeFirst()); return }
         busy = true
+        waitingForNext = true
+        requestID += 1
+        let ticket = requestID
         error = ""
         Task {
-            defer { busy = false }
+            defer {
+                if ticket == requestID { busy = false; waitingForNext = false }
+            }
             do {
-                try await fill()
-                if queue.isEmpty {
-                    try await Task.sleep(nanoseconds: 450_000_000)
-                    try await fill()
+                for _ in 0..<2 {
+                    if filling == nil && current != nil {
+                        let delay = min(5.2, max(0, nextFetch - now))
+                        try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                    }
+                    guard ticket == requestID else { return }
+                    if queue.isEmpty { try await fill() }
+                    guard ticket == requestID else { return }
+                    if !queue.isEmpty { show(queue.removeFirst()); return }
                 }
-                guard !queue.isEmpty else { throw RemoteFailure("暂无新视频，稍后再试") }
-                show(queue.removeFirst())
+                throw RemoteFailure("暂无新视频，稍后再试")
             } catch {
+                guard ticket == requestID else { return }
                 self.error = error.localizedDescription
                 if current != nil { hint(self.error) }
             }
         }
     }
 
+    var canNavigate: Bool { !busy || waitingForNext }
+
     func previous() {
-        guard !busy else { return }
+        guard canNavigate else { return }
+        if waitingForNext && current != nil {
+            requestID += 1
+            busy = false
+            waitingForNext = false
+        }
         guard let prior = history.popLast() else { hint("已经是第一条"); return }
         if let current { queue.insert(current, at: 0) }
         select(prior)
@@ -92,19 +127,6 @@ final class Timeline: ObservableObject {
         notice = ""
         error = ""
         revision += 1
-        topUp?.cancel()
-        if queue.count < 3 {
-            topUp = Task {
-                // Some legacy feeds repeat the same two clips for five seconds.
-                for delay: UInt64 in [450_000_000, 4_850_000_000] {
-                    try? await Task.sleep(nanoseconds: delay)
-                    guard !Task.isCancelled, queue.count < 3 else { return }
-                    let before = queue.count
-                    try? await fill()
-                    if queue.count > before { return }
-                }
-            }
-        }
     }
 
     func open(_ clip: Clip) {

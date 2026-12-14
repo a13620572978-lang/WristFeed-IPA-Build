@@ -17,9 +17,9 @@ struct Drawer: View {
     @State private var confirm = false
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 2) {
             ScrollView {
-                VStack(spacing: 6) {
+                VStack(spacing: 4) {
                     if panel != .main {
                         Text(panel.rawValue)
                             .font(.system(size: 15, weight: .bold))
@@ -35,7 +35,7 @@ struct Drawer: View {
                     case .settings: settings
                     }
                 }
-                .padding(.horizontal, 8).padding(.vertical, 5)
+                .padding(.horizontal, 5).padding(.vertical, 2)
                 .frame(maxWidth: .infinity)
             }
             .id(panel)
@@ -55,13 +55,13 @@ struct Drawer: View {
                 }
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(mint)
-                .frame(maxWidth: .infinity, minHeight: 52)
+                .frame(maxWidth: .infinity, minHeight: 46)
                 .background(mint.opacity(0.17), in: Capsule())
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 9)
-            .padding(.bottom, 5)
+            .padding(.bottom, 7)
             .layoutPriority(1)
         }
         .accessibilityAction(.escape) { back() }
@@ -72,33 +72,31 @@ struct Drawer: View {
     }
 
     @ViewBuilder private var actions: some View {
-        row("播放与同步", "slider.horizontal.3", prominent: true) { panel = .settings }
-        row(landscape ? "切回竖屏" : "切换横屏",
-            landscape ? "rectangle.portrait" : "rectangle", toggle: true) {
-            landscape.toggle()
-            close()
+        HStack(spacing: 5) {
+            tile("播放与同步", "slider.horizontal.3", accent: true) { panel = .settings }
+            tile(landscape ? "切回竖屏" : "切换横屏", landscape ? "rectangle.portrait" : "rectangle") {
+                landscape.toggle()
+                close()
+            }
         }
         if let clip = feed.current {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 ForEach(Mark.allCases, id: \.self) { mark in
                     let on = library.contains(clip, mark)
                     let symbol = mark == .like ? "heart" : "bookmark"
-                    Button { library.toggle(clip, mark) } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: symbol + (on ? ".fill" : ""))
-                                .foregroundStyle(mark == .like ? Color.pink : mint)
-                            Text((on ? "已" : "") + mark.title).font(.system(size: 11, weight: .medium))
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 15))
-                    }.buttonStyle(.plain).disabled(library.syncing)
+                    tile((on ? "已" : "") + mark.title, symbol + (on ? ".fill" : ""),
+                         color: mark == .like ? .pink : mint) {
+                        library.toggle(clip, mark)
+                    }.disabled(library.syncing)
                 }
             }
-            if !library.note.isEmpty { Text(library.note).font(.caption2).foregroundStyle(mint) }
-            row("评论", "text.bubble.fill") { panel = .comments }
         }
-        row("我的片单", "rectangle.stack.fill") { panel = .saved }
-        row("刷新地址", "arrow.clockwise") { feed.reload(); close() }.disabled(feed.busy)
+        HStack(spacing: 5) {
+            tile("评论", "text.bubble.fill") { panel = .comments }.disabled(feed.current == nil)
+            tile("我的片单", "rectangle.stack.fill") { panel = .saved }
+        }
+        if !library.note.isEmpty { Text(library.note).font(.caption2).foregroundStyle(mint) }
+        Button("刷新地址") { feed.reload(); close() }.disabled(feed.busy)
         if let clip = feed.current {
             Text(clip.desc).font(.caption2).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -130,8 +128,8 @@ struct Drawer: View {
         if let relay = feed.relay {
             Text(relay.network + " · " + relay.summary).font(.caption2).foregroundStyle(mint)
         }
-        Toggle("预载下一条", isOn: $prefetch).font(.system(size: 14)).frame(minHeight: 48)
-        Text("低数据模式和按流量计费的网络会跳过预载").font(.caption2).foregroundStyle(.secondary)
+        Toggle("预载后两条", isOn: $prefetch).font(.system(size: 14)).frame(minHeight: 48)
+        Text("最多预载两条。低数据模式和按流量计费的网络会跳过预载").font(.caption2).foregroundStyle(.secondary)
         Toggle("先下载再播", isOn: $local).font(.system(size: 14)).frame(minHeight: 48)
         Text("播放黑屏时可开启").font(.caption2).foregroundStyle(.secondary)
         Divider()
@@ -157,20 +155,16 @@ struct Drawer: View {
         Text("转动表冠换片，反向转动回看。双击画面可铺满屏幕，再双击恢复。菜单内左右横滑可返回。").font(.caption2).foregroundStyle(.secondary)
     }
 
-    private func row(_ title: String, _ symbol: String, prominent: Bool = false,
-                     toggle: Bool = false, _ action: @escaping () -> Void) -> some View {
+    private func tile(_ title: String, _ symbol: String, accent: Bool = false,
+                      color: Color = mint, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 7) {
-                Image(systemName: symbol).foregroundStyle(mint).frame(width: 18)
-                Text(title).lineLimit(1).minimumScaleFactor(0.85)
-                Spacer(minLength: 0)
-                if !toggle { Image(systemName: "chevron.right").foregroundStyle(.secondary) }
+            VStack(spacing: 3) {
+                Image(systemName: symbol).font(.system(size: 15, weight: .medium)).foregroundStyle(color)
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.78)
             }
-            .font(.system(size: prominent ? 16 : 15, weight: .semibold))
-            .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, minHeight: prominent ? 54 : 48)
-            .background(prominent ? mint.opacity(0.18) : Color.white.opacity(0.09),
-                        in: RoundedRectangle(cornerRadius: 15))
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(accent ? mint.opacity(0.2) : Color.white.opacity(0.10),
+                        in: RoundedRectangle(cornerRadius: 14))
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
